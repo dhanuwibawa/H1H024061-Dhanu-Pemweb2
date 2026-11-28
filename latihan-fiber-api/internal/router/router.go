@@ -17,7 +17,7 @@ func Daftarkan(app *fiber.App, apiKey string) {
 		})
 	})
 
-	// Seluruh endpoint mahasiswa menggunakan middleware API Key.
+	// Endpoint Mahasiswa.
 	mahasiswa := api.Group("/mahasiswa", middleware.KunciApi(apiKey))
 
 	mahasiswa.Get("/", handler.DaftarMahasiswa)
@@ -26,4 +26,18 @@ func Daftarkan(app *fiber.App, apiKey string) {
 	mahasiswa.Put("/:id", handler.UbahMahasiswa)
 	mahasiswa.Delete("/:id", handler.HapusMahasiswa)
 	mahasiswa.Patch("/:id/pulihkan", handler.PulihkanMahasiswa)
+
+	// Endpoint Mata Kuliah.
+	mataKuliah := api.Group("/mata-kuliah", middleware.KunciApi(apiKey))
+
+	mataKuliah.Get("/", handler.DaftarMataKuliah)
+	mataKuliah.Get("/:id", handler.DetailMataKuliah)
+	mataKuliah.Post("/", handler.TambahMataKuliah)
+	mataKuliah.Put("/:id", handler.UbahMataKuliah)
+	mataKuliah.Delete("/:id", handler.HapusMataKuliah)
+
+	// Endpoint Program Studi.
+	programStudi := api.Group("/program-studi", middleware.KunciApi(apiKey))
+
+	programStudi.Get("/", handler.DaftarProgramStudi)
 }
