@@ -3,6 +3,8 @@ package repository
 import (
 	"latihan-fiber-api/internal/config"
 	"latihan-fiber-api/internal/model"
+
+	"gorm.io/gorm"
 )
 
 type FilterMahasiswa struct {
@@ -87,9 +89,23 @@ func Hapus(mahasiswa *model.Mahasiswa) error {
 }
 
 func Pulihkan(id uint) error {
-	return config.DB.
-		Unscoped().
-		Model(&model.Mahasiswa{}).
-		Where("id = ?", id).
+	var mahasiswa model.Mahasiswa
+
+	// Cari data termasuk yang sudah di-soft-delete.
+	err := config.DB.Unscoped().
+		First(&mahasiswa, id).Error
+
+	if err != nil {
+		return err
+	}
+
+	// Pastikan data memang sedang terhapus.
+	if !mahasiswa.DeletedAt.Valid {
+		return gorm.ErrInvalidData
+	}
+
+	// Pulihkan data mahasiswa.
+	return config.DB.Unscoped().
+		Model(&mahasiswa).
 		Update("deleted_at", nil).Error
 }

@@ -222,16 +222,28 @@ func ubahPermintaanKeMahasiswa(p PermintaanMahasiswa) (model.Mahasiswa, error) {
 	}, nil
 }
 
-// PATCH /api/mahasiswa/:id/pulihkan
 func PulihkanMahasiswa(c fiber.Ctx) error {
 	id, err := strconv.ParseUint(c.Params("id"), 10, 64)
-	if err != nil {
+	if err != nil || id == 0 {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
 			"pesan": "ID mahasiswa tidak valid",
 		})
 	}
 
 	err = mahasiswaService.Pulihkan(uint(id))
+
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
+			"pesan": "Mahasiswa tidak ditemukan",
+		})
+	}
+
+	if errors.Is(err, gorm.ErrInvalidData) {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"pesan": "Mahasiswa tidak sedang dalam kondisi terhapus",
+		})
+	}
+
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
 			"pesan": "Gagal memulihkan mahasiswa",
