@@ -15,26 +15,46 @@ import (
 )
 
 func main() {
+	// Membaca konfigurasi dari file .env.
 	konf := config.Muat()
 
+	// Menghubungkan aplikasi ke database MySQL.
+	config.HubungkanBasisData(konf)
+
+	// Membuat atau menyesuaikan struktur tabel.
+	config.Migrasi()
+
+	// Memasukkan data awal jika program studi masih kosong.
+	config.DataAwal()
+
+	// Membuat aplikasi Fiber.
 	app := fiber.New(fiber.Config{
 		AppName:      konf.NamaAplikasi,
 		ErrorHandler: penanganGalat,
 	})
 
+	// Middleware aplikasi.
 	app.Use(requestid.New())
 	app.Use(logger.New())
 	app.Use(recoverer.New())
 	app.Use(middleware.WaktuProses())
 
+	// Mendaftarkan seluruh endpoint API.
 	router.Daftarkan(app, konf.ApiKey)
+
+	// Penanganan endpoint yang tidak ditemukan.
 	app.Use(func(c fiber.Ctx) error {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
 			"sukses": false,
 			"pesan":  "Endpoint tidak tersedia",
 		})
 	})
-	log.Fatal(app.Listen(":" + konf.Port))
+
+	log.Println("Server berjalan pada port:", konf.Port)
+
+	if err := app.Listen(":" + konf.Port); err != nil {
+		log.Fatal("Gagal menjalankan server: ", err)
+	}
 }
 
 func penanganGalat(c fiber.Ctx, err error) error {
