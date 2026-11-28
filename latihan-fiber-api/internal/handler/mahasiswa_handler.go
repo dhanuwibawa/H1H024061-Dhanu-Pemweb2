@@ -1,95 +1,245 @@
 package handler
 
 import (
-	"sort"
+	"errors"
 	"strconv"
 
-	"github.com/gofiber/fiber/v3"
-
 	"latihan-fiber-api/internal/model"
+	"latihan-fiber-api/internal/repository"
+	"latihan-fiber-api/internal/service"
+
+	"github.com/gofiber/fiber/v3"
+	"gorm.io/gorm"
 )
 
+var mahasiswaService = service.BaruMahasiswaService()
+
+// GET /api/mahasiswa
 func DaftarMahasiswa(c fiber.Ctx) error {
-	angkatan := c.Query("angkatan", "")
-	urut := c.Query("urut", "")
+	halaman, _ := strconv.Atoi(c.Query("halaman", "1"))
+	perHalaman, _ := strconv.Atoi(c.Query("per_halaman", "10"))
+	angkatan, _ := strconv.Atoi(c.Query("angkatan", "0"))
 
-	hasil := append([]model.Mahasiswa(nil), model.Daftar...)
-
-	if angkatan != "" {
-		nilaiAngkatan, err := strconv.Atoi(angkatan)
-		if err != nil {
-			return fiber.NewError(
-				fiber.StatusBadRequest,
-				"Parameter angkatan harus berupa angka",
-			)
-		}
-
-		dataFilter := []model.Mahasiswa{}
-
-		for i := 0; i < len(hasil); i++ {
-			if hasil[i].Angkatan == nilaiAngkatan {
-				dataFilter = append(dataFilter, hasil[i])
-			}
-		}
-
-		hasil = dataFilter
+	filter := repository.FilterMahasiswa{
+		Cari:       c.Query("cari"),
+		Angkatan:   angkatan,
+		Halaman:    halaman,
+		PerHalaman: perHalaman,
 	}
 
-	switch urut {
-	case "":
-	case "nama":
-		sort.Slice(hasil, func(i, j int) bool {
-			return hasil[i].Nama < hasil[j].Nama
+	daftar, total, err := mahasiswaService.Ambil(filter)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"pesan": "Gagal mengambil data mahasiswa",
+			"error": err.Error(),
 		})
-	case "ipk":
-		sort.Slice(hasil, func(i, j int) bool {
-			return hasil[i].Ipk > hasil[j].Ipk
-		})
-	default:
-		return fiber.NewError(
-			fiber.StatusBadRequest,
-			"Parameter urut harus berupa nama atau ipk",
-		)
 	}
 
 	return c.JSON(fiber.Map{
-		"sukses": true,
-		"data":   hasil,
+		"pesan": "Data mahasiswa berhasil diambil",
+		"data":  daftar,
+		"pagination": fiber.Map{
+			"halaman":       halaman,
+			"per_halaman":   perHalaman,
+			"total_data":    total,
+			"total_halaman": (total + int64(perHalaman) - 1) / int64(perHalaman),
+		},
 	})
 }
 
+// GET /api/mahasiswa/:id
 func DetailMahasiswa(c fiber.Ctx) error {
-	id, err := strconv.Atoi(c.Params("id"))
+	id, err := strconv.ParseUint(c.Params("id"), 10, 64)
 	if err != nil {
-		return fiber.NewError(fiber.StatusBadRequest, "ID harus berupa angka")
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"pesan": "ID mahasiswa tidak valid",
+		})
 	}
 
-	for i := 0; i < len(model.Daftar); i++ {
-		if model.Daftar[i].ID == id {
-			return c.JSON(fiber.Map{
-				"sukses": true,
-				"data":   model.Daftar[i],
-			})
-		}
+	mahasiswa, err := mahasiswaService.AmbilPerId(uint(id))
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
+			"pesan": "Mahasiswa tidak ditemukan",
+		})
+	}
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"pesan": "Gagal mengambil detail mahasiswa",
+		})
 	}
 
-	return fiber.NewError(fiber.StatusNotFound, "Mahasiswa tidak ditemukan")
+	return c.JSON(fiber.Map{
+		"pesan": "Detail mahasiswa berhasil diambil",
+		"data":  mahasiswa,
+	})
 }
 
-func CariMahasiswaByNim(c fiber.Ctx) error {
-	nim := c.Params("nim")
+// POST /api/mahasiswa
+func TambahMahasiswa(c fiber.Ctx) error {
+	var permintaan PermintaanMahasiswa
 
-	for i := 0; i < len(model.Daftar); i++ {
-		if model.Daftar[i].Nim == nim {
-			return c.JSON(fiber.Map{
-				"sukses": true,
-				"data":   model.Daftar[i],
-			})
-		}
+	if err := c.Bind().Body(&permintaan); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"pesan": "Format JSON tidak valid",
+		})
 	}
 
-	return fiber.NewError(
-		fiber.StatusNotFound,
-		"Mahasiswa dengan NIM tersebut tidak ditemukan",
-	)
+	mahasiswa, err := ubahPermintaanKeMahasiswa(permintaan)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"pesan": err.Error(),
+		})
+	}
+
+	if err := mahasiswaService.Simpan(&mahasiswa); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"pesan": "Gagal menambahkan mahasiswa",
+			"error": err.Error(),
+		})
+	}
+
+	return c.Status(fiber.StatusCreated).JSON(fiber.Map{
+		"pesan": "Mahasiswa berhasil ditambahkan",
+		"data":  mahasiswa,
+	})
+}
+
+// PUT /api/mahasiswa/:id
+func UbahMahasiswa(c fiber.Ctx) error {
+	id, err := strconv.ParseUint(c.Params("id"), 10, 64)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"pesan": "ID mahasiswa tidak valid",
+		})
+	}
+
+	mahasiswa, err := mahasiswaService.AmbilPerId(uint(id))
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
+			"pesan": "Mahasiswa tidak ditemukan",
+		})
+	}
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"pesan": "Gagal mengambil data mahasiswa",
+		})
+	}
+
+	var permintaan PermintaanMahasiswa
+	if err := c.Bind().Body(&permintaan); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"pesan": "Format JSON tidak valid",
+		})
+	}
+
+	mahasiswaBaru, err := ubahPermintaanKeMahasiswa(permintaan)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"pesan": err.Error(),
+		})
+	}
+
+	mahasiswa.ProgramStudiID = mahasiswaBaru.ProgramStudiID
+	mahasiswa.Nim = mahasiswaBaru.Nim
+	mahasiswa.Nama = mahasiswaBaru.Nama
+	mahasiswa.Email = mahasiswaBaru.Email
+	mahasiswa.Angkatan = mahasiswaBaru.Angkatan
+	mahasiswa.Ipk = mahasiswaBaru.Ipk
+
+	if permintaan.Aktif != nil {
+		mahasiswa.Aktif = *permintaan.Aktif
+	}
+
+	if err := mahasiswaService.Perbarui(&mahasiswa); err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"pesan": "Gagal memperbarui mahasiswa",
+			"error": err.Error(),
+		})
+	}
+
+	return c.JSON(fiber.Map{
+		"pesan": "Mahasiswa berhasil diperbarui",
+		"data":  mahasiswa,
+	})
+}
+
+// DELETE /api/mahasiswa/:id
+func HapusMahasiswa(c fiber.Ctx) error {
+	id, err := strconv.ParseUint(c.Params("id"), 10, 64)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"pesan": "ID mahasiswa tidak valid",
+		})
+	}
+
+	mahasiswa, err := mahasiswaService.AmbilPerId(uint(id))
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
+			"pesan": "Mahasiswa tidak ditemukan",
+		})
+	}
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"pesan": "Gagal mengambil data mahasiswa",
+		})
+	}
+
+	if err := mahasiswaService.Hapus(&mahasiswa); err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"pesan": "Gagal menghapus mahasiswa",
+		})
+	}
+
+	return c.JSON(fiber.Map{
+		"pesan": "Mahasiswa berhasil dihapus",
+	})
+}
+
+func ubahPermintaanKeMahasiswa(p PermintaanMahasiswa) (model.Mahasiswa, error) {
+	if p.ProgramStudiID == 0 ||
+		p.Nim == "" ||
+		p.Nama == "" ||
+		p.Email == "" ||
+		p.Angkatan <= 0 ||
+		p.Ipk < 0 ||
+		p.Ipk > 4 {
+		return model.Mahasiswa{}, errors.New("data mahasiswa belum lengkap atau tidak valid")
+	}
+
+	aktif := true
+	if p.Aktif != nil {
+		aktif = *p.Aktif
+	}
+
+	return model.Mahasiswa{
+		ProgramStudiID: p.ProgramStudiID,
+		Nim:            p.Nim,
+		Nama:           p.Nama,
+		Email:          p.Email,
+		Angkatan:       p.Angkatan,
+		Ipk:            p.Ipk,
+		Aktif:          aktif,
+	}, nil
+}
+
+// PATCH /api/mahasiswa/:id/pulihkan
+func PulihkanMahasiswa(c fiber.Ctx) error {
+	id, err := strconv.ParseUint(c.Params("id"), 10, 64)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"pesan": "ID mahasiswa tidak valid",
+		})
+	}
+
+	err = mahasiswaService.Pulihkan(uint(id))
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"pesan": "Gagal memulihkan mahasiswa",
+			"error": err.Error(),
+		})
+	}
+
+	return c.JSON(fiber.Map{
+		"pesan": "Mahasiswa berhasil dipulihkan",
+	})
 }
