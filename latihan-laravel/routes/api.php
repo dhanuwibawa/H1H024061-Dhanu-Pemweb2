@@ -54,5 +54,7 @@ Route::middleware('auth:sanctum')->group(function () {
 
     Route::delete('/mahasiswa/{mahasiswa}', [MahasiswaController::class, 'destroy'])
         ->middleware('peran.admin');
+        
+    Route::apiResource('matakuliah', MatakuliahController::class)->names('api.matakuliah');
    });
 });
