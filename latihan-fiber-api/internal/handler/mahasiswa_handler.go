@@ -7,6 +7,7 @@ import (
 	"latihan-fiber-api/internal/model"
 	"latihan-fiber-api/internal/repository"
 	"latihan-fiber-api/internal/service"
+	"latihan-fiber-api/internal/validasi"
 
 	"github.com/gofiber/fiber/v3"
 	"gorm.io/gorm"
@@ -84,6 +85,16 @@ func TambahMahasiswa(c fiber.Ctx) error {
 		})
 	}
 
+	// Memeriksa validasi DTO
+	galat := validasi.Periksa(permintaan)
+	if galat != nil {
+		return c.Status(fiber.StatusUnprocessableEntity).JSON(fiber.Map{
+			"sukses": false,
+			"pesan":  "Validasi gagal",
+			"galat":  galat,
+		})
+	}
+
 	mahasiswa, err := ubahPermintaanKeMahasiswa(permintaan)
 	if err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
@@ -129,6 +140,16 @@ func UbahMahasiswa(c fiber.Ctx) error {
 	if err := c.Bind().Body(&permintaan); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
 			"pesan": "Format JSON tidak valid",
+		})
+	}
+
+	// Memeriksa validasi DTO
+	galat := validasi.Periksa(permintaan)
+	if galat != nil {
+		return c.Status(fiber.StatusUnprocessableEntity).JSON(fiber.Map{
+			"sukses": false,
+			"pesan":  "Validasi gagal",
+			"galat":  galat,
 		})
 	}
 
@@ -195,6 +216,7 @@ func HapusMahasiswa(c fiber.Ctx) error {
 	})
 }
 
+// Mengubah DTO menjadi model Mahasiswa
 func ubahPermintaanKeMahasiswa(p PermintaanMahasiswa) (model.Mahasiswa, error) {
 	if p.ProgramStudiID == 0 ||
 		p.Nim == "" ||
@@ -222,6 +244,7 @@ func ubahPermintaanKeMahasiswa(p PermintaanMahasiswa) (model.Mahasiswa, error) {
 	}, nil
 }
 
+// PUT /api/mahasiswa/:id/pulihkan
 func PulihkanMahasiswa(c fiber.Ctx) error {
 	id, err := strconv.ParseUint(c.Params("id"), 10, 64)
 	if err != nil || id == 0 {
