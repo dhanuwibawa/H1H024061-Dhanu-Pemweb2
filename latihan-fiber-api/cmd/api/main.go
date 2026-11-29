@@ -57,6 +57,7 @@ func main() {
 	}
 }
 
+// penanganGalat menangani kesalahan aplikasi secara terstruktur.
 func penanganGalat(c fiber.Ctx, err error) error {
 	kode := fiber.StatusInternalServerError
 	pesan := "Terjadi kesalahan pada server"
@@ -65,9 +66,20 @@ func penanganGalat(c fiber.Ctx, err error) error {
 
 	if errors.As(err, &galatFiber) {
 		kode = galatFiber.Code
-		pesan = galatFiber.Message
+
+		// Kesalahan dari client (4xx) boleh menampilkan pesan.
+		if kode < fiber.StatusInternalServerError {
+			pesan = galatFiber.Message
+		} else {
+			// Detail kesalahan server hanya dicatat di terminal.
+			log.Printf("Kesalahan internal server: %v", err)
+		}
+	} else {
+		// Kesalahan yang tidak dikenali dicatat di terminal.
+		log.Printf("Kesalahan internal server: %v", err)
 	}
 
+	// Client hanya menerima pesan yang aman.
 	return c.Status(kode).JSON(fiber.Map{
 		"sukses": false,
 		"pesan":  pesan,
